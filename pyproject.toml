@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "langchain-geodesia-eos"
+version = "0.1.0"
+description = "Geodesia EOS for LangChain and LangGraph: every sentence of an AI answer checked against your documents"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Geodesia" }]
+dependencies = ["langchain>=1.7,<2", "langgraph>=1.3.2,<2", "httpx>=0.27,<1"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.24", "langchain-openai>=1", "numpy"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/langchain_geodesia_eos"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "examples", "README.md"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

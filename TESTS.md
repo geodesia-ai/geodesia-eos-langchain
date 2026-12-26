@@ -1,0 +1,35 @@
+# What was tested
+
+26 December 2026. EOS 1.11.0, a real service, shared with other tests while these ran. Real model: Qwen3 4B, served by vLLM with the OpenAI interface.
+The package was built, installed from the wheel in a new environment, and tested from another folder.
+
+| | Result |
+|---|---|
+| LangChain 1.7.1, LangGraph 1.3.6, Python 3.11 (latest on PyPI), without network | 33 passed |
+| The same, real EOS and real model | 8 passed; `examples/rag.py` ran |
+| LangChain 1.7.0, LangGraph 1.3.2 (oldest accepted), without network | 33 passed |
+
+**Without network** (`tests/test_common.py`, `tests/test_langchain.py`), with a fake EOS on this computer: the 10 golden cases through the public function, true and false answer, single rewrite, Think deeper, Online check, date, off, EOS down, wrong key, 429 and 503 then a reply, unknown action, 65 passages, no documents, context with passages from the graph, hidden instructions, the other functions, async, key never shown, 60 async answers at once.
+
+**With the real EOS and the real model** (`tests/test_real.py`): true answer accepted, false answer stopped, Think deeper, off, online check, wrong key, documents loaded, context enough and not enough, a passage added from the graph, prompt, memory, status, receipt; `eos_rag` with a good draft and with a wrong draft that was rewritten, sync and async; `create_agent` with `EOSMiddleware` with a good and a wrong draft, streamed: only the checked text appears; a conversation of three questions; the tool `verify_answer` called by the model.
+
+## Notes
+
+- The test server of the model has no parser for tool calls. The model writes the calls by itself as text, and the test turns them into tool calls.
+- The first version could block for ever with many async answers at once and a model without async code. Fixed: EOS now has its own threads. `test_many_at_once` guards it.
+- The time of the online check depends on EOS: when EOS is busy the report says that it did not finish.
+
+## Not tested
+
+- LangSmith tracing, LangGraph Platform, other checkpointers than the one in memory.
+- Models other than Qwen3 4B, and a model server with native tool calls.
+- A bibliography in the online check.
+- Large collections of documents: at most two short documents were loaded.
+- Windows and macOS.
+
+## Run the tests again
+
+    pip install "dist/langchain_geodesia_eos-0.1.0-py3-none-any.whl[test]"
+    pytest
+
+`tests/test_real.py` is skipped unless `EOS_URL`, `EOS_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_API_KEY` and `MODEL` are set. It loads two short documents in the EOS application `langchain-test`.
