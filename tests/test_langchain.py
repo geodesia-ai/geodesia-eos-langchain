@@ -147,5 +147,5 @@ async def test_the_agent_reads_a_clean_context(eos, fake):
         a = create_agent(Reader(replies=[two, T]), [S, free_places], middleware=[EOSMiddleware(e, clean_context=run != "no_clean")]); q = {"messages": [HumanMessage(Q)]}
         r = await a.ainvoke(q) if run == "async" else a.invoke(q); read = {m.name: m.content for m in seen[-1] if isinstance(m, ToolMessage)}
         clean = run in ("sync", "async"); assert ("behind the building" in read["search"]) != clean and D[0].page_content in read["search"] and read["free_places"] == "parking: 40"
-        m = next(m for m in r["messages"] if isinstance(m, ToolMessage) and m.name == "search"); assert len(m.artifact) == len(D) + (not clean) and len([1 for m in r["messages"] if isinstance(m, ToolMessage)]) == 2
+        m = next(m for m in r["messages"] if isinstance(m, ToolMessage) and m.name == "search"); assert len(m.artifact) == len(D) + 1 and "behind the building" in m.content and "eos_clean" not in r          # the conversation keeps it: it may answer the next question
         if clean: assert "behind the building" not in str(fake.bodies("/v2/evaluate")[-1]) and len(fake.bodies("/v2/before-answer")) == 1

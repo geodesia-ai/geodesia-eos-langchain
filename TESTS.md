@@ -5,9 +5,11 @@ The package was built, installed from the wheel in a new environment, and tested
 
 | | Result |
 |---|---|
-| LangChain 1.7.1, LangGraph 1.3.6, Python 3.11 (latest on PyPI), without network | 33 passed |
+| LangChain 1.7.1, LangGraph 1.3.6, Python 3.11 (latest on PyPI), without network | 35 passed |
 | The same, real EOS and real model | 8 passed; `examples/rag.py` ran |
 | LangChain 1.7.0, LangGraph 1.3.2 (oldest accepted), without network | 33 passed |
+
+**The clean context** (26 December 2026, EOS 1.12.0): a passage about parking and one about storage are taken out of a question about a treatment, also inside an agent, where the next question can still use them. Run from the source folder; the installed package and the oldest versions were tested before this change (33 tests).
 
 **Without network** (`tests/test_common.py`, `tests/test_langchain.py`), with a fake EOS on this computer: the 10 golden cases through the public function, true and false answer, single rewrite, Think deeper, Online check, date, off, EOS down, wrong key, 429 and 503 then a reply, unknown action, 65 passages, no documents, context with passages from the graph, hidden instructions, the other functions, async, key never shown, 60 async answers at once.
 

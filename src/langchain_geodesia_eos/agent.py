@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from typing import Annotated, Any, Literal, NotRequired
 
 from langchain.agents.middleware import AgentMiddleware, AgentState, ExtendedModelResponse, ModelResponse
-from langchain.agents.middleware.types import OmitFromInput
+from langchain.agents.middleware.types import OmitFromInput, PrivateStateAttr
 from langchain_core.callbacks import CallbackManager
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -52,6 +52,7 @@ def eos_tools(eos, load=False):
 
 class EOSAgentState(AgentState):
     eos: NotRequired[Annotated[dict[str, Any], OmitFromInput]]
+    eos_clean: NotRequired[Annotated[dict[str, Any], PrivateStateAttr]]            # tool message id -> the same message for the question in progress
 
 
 def _is_source(m, tools): return isinstance(m, ToolMessage) and m.status != "error" and (m.name in tools if tools else m.name not in TOOL_NAMES)
@@ -84,7 +85,7 @@ class EOSMiddleware(AgentMiddleware):
     The full result is in state["eos"]. rewrite: the model of the agent rewrites once what does not hold.
     tools: names of the tools whose results are sources (default: all, except those of eos_tools).
     clean_context: before the model reads them, the Documents returned by the tools (in the artifact, as LangChain retriever tools do) that are off topic, repeated or
-    with hidden instructions are taken out of the message. Results without Documents are left as they are: a number from a calculator is not a passage.
+    with hidden instructions are taken out of what it reads. The conversation keeps them: they may answer the next question. Results without Documents are left as they are: a number from a calculator is not a passage.
     Put it first in the list of middleware, so that it reads the text after the others have changed it."""
     state_schema = EOSAgentState
 
@@ -93,30 +94,35 @@ class EOSMiddleware(AgentMiddleware):
 
     def _to_clean(self, state):
         """(question, new tool messages with Documents)"""
-        q, new = "", []
+        q, new, done = "", [], state.get("eos_clean") or {}
         for m in reversed(state["messages"]):
             if isinstance(m, HumanMessage): q = m.text; break
-            if _is_source(m, self.sources_from) and isinstance(m.content, str) and "eos_cleaned" not in m.additional_kwargs and isinstance(m.artifact, (list, tuple)) and any(isinstance(d, Document) for d in m.artifact): new.append(m)
+            if _is_source(m, self.sources_from) and isinstance(m.content, str) and m.id not in done and isinstance(m.artifact, (list, tuple)) and any(isinstance(d, Document) for d in m.artifact): new.append(m)
         return (q, new[::-1]) if self.clean_context and self.eos.on and q else ("", [])
 
-    def _cleaned(self, new, r):
-        """The same messages (same id: they take the place of the old ones) without what EOS took out."""
-        stay, words, out = {id(d) for d in r["documents"]}, {d.page_content for d in r["documents"]}, []
+    def _cleaned(self, state, new, r):
+        """The same messages without what EOS took out, for the model and for the check of this question."""
+        stay, words, out = {id(d) for d in r["documents"]}, {d.page_content for d in r["documents"]}, dict(state.get("eos_clean") or {})
         for m in new:
             text, left = m.content, []
             for d in m.artifact:
                 if isinstance(d, Document) and id(d) not in stay and d.page_content.strip() and d.page_content in text and d.page_content not in words: text = text.replace(d.page_content, "(taken out by EOS: not for this question)")
                 else: left.append(d)
-            out.append(m.model_copy(update={"content": text, "artifact": left, "additional_kwargs": {**m.additional_kwargs, "eos_cleaned": len(m.artifact) - len(left)}}))
-        return {"messages": out}
+            out[m.id] = m.model_copy(update={"content": text, "artifact": left})
+        return {"eos_clean": out}
+
+    def _read(self, request):
+        """The request with the clean messages; those of earlier questions stay whole."""
+        clean, M = request.state.get("eos_clean") or {}, request.messages; last = max((i for i, m in enumerate(M) if isinstance(m, HumanMessage)), default=0)
+        return request.override(messages=[clean.get(m.id, m) if i > last else m for i, m in enumerate(M)]) if clean else request
 
     def before_model(self, state, runtime):
         q, new = self._to_clean(state)
-        return self._cleaned(new, self.eos.check_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
+        return self._cleaned(state, new, self.eos.check_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
 
     async def abefore_model(self, state, runtime):
         q, new = self._to_clean(state)
-        return self._cleaned(new, await self.eos.acheck_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
+        return self._cleaned(state, new, await self.eos.acheck_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
 
     def _final(self, response):
         """The final message, or None when the agent goes on with its tools."""
@@ -132,11 +138,13 @@ class EOSMiddleware(AgentMiddleware):
         return q, "" if response.structured_response is not None else m.text, docs    # structured output is not checked: NOT_VERIFIED
 
     def wrap_model_call(self, request, handler):
+        request = self._read(request)
         with _hidden_from_stream(): r = handler(request)
         m = self._final(r)
         return self._closed(r, m, self.eos.verify(*self._ask(request, r, m), rewrite=rewriter(request.model) if self.rewrite else None)) if m else r
 
     async def awrap_model_call(self, request, handler):
+        request = self._read(request)
         with _hidden_from_stream(): r = await handler(request)
         m = self._final(r)
         return self._closed(r, m, await self.eos.averify(*self._ask(request, r, m), rewrite=arewriter(request.model) if self.rewrite else None)) if m else r
