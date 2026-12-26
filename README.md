@@ -65,7 +65,7 @@ g.add_conditional_edges("verify", route_on_action({"ACCEPT": END, "REGENERATE": 
 
 | Function | What it does |
 |---|---|
-| `check_context(question, documents)` | Before the answer: enough or not, what is missing, suggested searches, hidden instructions, passages from the graph |
+| `check_context(question, documents)` | Before the answer: enough or not, what is missing, suggested searches, hidden instructions. `documents` = the clean context for your model, with the passages from the graph; `removed` = what EOS took out, and why |
 | `verify(question, answer, documents)` | Every sentence with outcome and source, action, text to show, report |
 | `correct_prompt(prompt_template, documents, answer)` | A corrected prompt. The template holds `[[CONTEXT]]` exactly once |
 | `memory(what)`, `receipt(evaluation_id)` | `conflicts`, `proposals`, `history`, `to_review`; the signed receipt |
@@ -89,6 +89,14 @@ Loading takes all the pieces of each document, in reading order. EOS knows a doc
 | `timeout` | | 100 | Seconds for one check, waiting included. EOS busy: the package waits and tries again inside this time |
 
 For one request: `eos.with_options(think_deeper=True)`.
+
+## The clean context
+
+Before the model reads them, EOS takes out of the passages found those that are **off topic** for the question, **repeated**, or with **hidden instructions**, and says which and why in `removed`. It happens in `check_context`, in `context_node`, in `eos_rag` and, for the Documents returned by the tools of an agent, in `EOSMiddleware` (`clean_context=False` turns it off there). `EOSVerifier` alone checks only the answer.
+
+- EOS decides, not the plugin. It needs EOS 1.12 or later: with an earlier one, or if EOS does not reply, nothing is taken out and `context_cleaned` is false.
+- When in doubt a passage stays. If the passages were enough to answer and without the off topic ones they are not, some of these come back, the nearest to the subject first, until they are enough again. If all are off topic, the nearest one stays.
+- A passage on the same subject but about another case (for example the dose for children when the question is about adults) counts as on topic. The check of the answer looks at that.
 
 ## Outcomes
 

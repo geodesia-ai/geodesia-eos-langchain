@@ -8,7 +8,7 @@ from functools import partial
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableConfig, RunnableLambda
 
-from ._eos_client import EosClient, text_of
+from ._eos_client import EosClient, stays, text_of
 
 
 def passages(documents):
@@ -54,9 +54,11 @@ class GeodesiaEOS:
 
     def check_context(self, question, documents, as_of=""):
         """Check the context, before the answer -> dict: enough, action, missing, searches, hidden_instructions, text, error,
-        and documents: yours, unchanged, followed by the passages EOS added from the graph."""
+        and documents, the ones to give to the model: your documents without those EOS took out, then the passages it added from the graph.
+        removed: what EOS took out (title, text, reason: off_topic, duplicate, hidden_instruction)."""
         mine = [documents] if isinstance(documents, (str, dict, Document)) else list(documents or [])
         r = self._client.check_context(question, passages(mine) if self.on else [], as_of or self.as_of)
+        mine = [d for d, p in zip(mine, passages(mine)) if stays(p, r)]
         added = r["documents"][-r["added_from_graph"]:] if r["added_from_graph"] else []
         return {**r, "documents": mine + [Document(page_content=x["text"], metadata={"title": x["title"], "source": x["source"]["id"], "added_by": "EOS graph"}) for x in added]}
 

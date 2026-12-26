@@ -86,6 +86,7 @@ async def test_tools(eos, fake):
     assert "enough" in await t["check_context"].ainvoke({"question": Q, "documents": P}) and "ready" in t["eos_status"].invoke({})
     assert "intact yes" in t["memory_and_receipts"].invoke({"what": "receipt", "evaluation_id": "ev_1"}) and "Better" in t["correct_prompt"].invoke({"prompt_template": "[[CONTEXT]]", "documents": P, "answer": F})
     assert "From the graph" not in t["check_context"].invoke({"question": Q, "documents": P}); fake.enough = False; assert "5 euro" in t["check_context"].invoke({"question": Q, "documents": P})
+    assert "Do not use, off topic: Parking" in t["check_context"].invoke({"question": Q, "documents": [*P, {"text": "Visitor parking is behind.", "title": "Parking"}]})
 
 
 def agent(eos, *replies, tools=(SEARCH,), **k): return create_agent(model(*replies), list(tools), middleware=[EOSMiddleware(eos, **k)])
@@ -126,3 +127,25 @@ def test_structured_output_is_not_called_verified(eos):
 async def test_many_at_once(eos):
     """More answers at once than the common threads of asyncio, with a model that has no async code: nobody waits for ever."""
     n = 60; V = await asyncio.wait_for(asyncio.gather(*(EOSVerifier(eos, model(T)).ainvoke(X) for _ in range(n))), 60); assert all(v["deliverable"] for v in V)
+
+
+async def test_the_agent_reads_a_clean_context(eos, fake):
+    """Off topic Documents of a retriever tool never reach the model; the result of a tool without Documents is not touched."""
+    seen, park = [], Document(page_content="Visitor parking is behind the building.", metadata={"title": "Parking"})
+    class Mixed(BaseRetriever):
+        def _get_relevant_documents(self, query, *, run_manager): return [park, *D]
+    class Reader(Model):
+        def _generate(self, messages, stop=None, run_manager=None, **k): seen.append(messages); return super()._generate(messages, stop, run_manager, **k)
+    @tool
+    def free_places() -> str:
+        """Free places."""
+        return "parking: 40"
+    S = create_retriever_tool(Mixed(), "search", "Searches.", response_format="content_and_artifact")
+    for run in ("sync", "async", "off", "no_clean"):
+        seen.clear(); fake.calls.clear(); e = eos.with_options(eos=False) if run == "off" else eos
+        two = AIMessage("", tool_calls=[{"name": "search", "args": {"query": "x"}, "id": "1"}, {"name": "free_places", "args": {}, "id": "2"}])
+        a = create_agent(Reader(replies=[two, T]), [S, free_places], middleware=[EOSMiddleware(e, clean_context=run != "no_clean")]); q = {"messages": [HumanMessage(Q)]}
+        r = await a.ainvoke(q) if run == "async" else a.invoke(q); read = {m.name: m.content for m in seen[-1] if isinstance(m, ToolMessage)}
+        clean = run in ("sync", "async"); assert ("behind the building" in read["search"]) != clean and D[0].page_content in read["search"] and read["free_places"] == "parking: 40"
+        m = next(m for m in r["messages"] if isinstance(m, ToolMessage) and m.name == "search"); assert len(m.artifact) == len(D) + (not clean) and len([1 for m in r["messages"] if isinstance(m, ToolMessage)]) == 2
+        if clean: assert "behind the building" not in str(fake.bodies("/v2/evaluate")[-1]) and len(fake.bodies("/v2/before-answer")) == 1

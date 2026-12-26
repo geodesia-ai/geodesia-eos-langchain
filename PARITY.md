@@ -5,6 +5,7 @@ LangChain and LangGraph is a library: there is no interface, so there are no pag
 | Dify | Here | What is missing and why |
 |---|---|---|
 | Check the context | `check_context`, `context_node`, tool `check_context`, first step of `eos_rag` | The system prompt of the model (`istruzioni`) is not sent |
+| Clean the context | `check_context`, `context_node`, `eos_rag`, `EOSMiddleware` | Same function as the check. In an agent only the Documents returned by tools are cleaned |
 | Verify the answer | `verify`, `EOSVerifier`, `verify_node`, `EOSMiddleware`, tool `verify_answer` | The highlighted answer and the link to the panel: they need pages |
 | Single rewrite with the host's model | chat model given to `EOSVerifier`, `verify_node`, `eos_rag`; the model of the agent in `EOSMiddleware` | |
 | Correct the prompt | `correct_prompt`, tool | |

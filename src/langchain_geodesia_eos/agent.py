@@ -12,6 +12,7 @@ from langchain_core.tools import StructuredTool
 from langgraph.types import Command
 from pydantic import BaseModel, Field
 
+from ._eos_client import REASONS
 from .eos import arewriter, rewriter
 
 
@@ -28,9 +29,9 @@ def eos_tools(eos, load=False):
     load=True adds load_documents: the model can then write into the EOS graph."""
     def rows(P): return [p.model_dump() for p in P]
     def check_context(question: str, documents: list[Passage]):
-        """Call BEFORE writing an answer, with the question and the retrieved documents. Says whether the context is enough, which facts are missing, which new searches to run, and whether documents contain hidden instructions."""
-        r = eos.check_context(question, rows(documents)); new = r["documents"][len(documents):]
-        return r["text"] + "".join(f"\n- Suggested search: {x}" for x in r["searches"][:4]) + "".join(f"\n\nFrom the graph, {d.metadata['title']}:\n{d.page_content}" for d in new), r
+        """Call BEFORE writing an answer, with the question and the retrieved documents. Says whether the context is enough, which facts are missing, which new searches to run, whether documents contain hidden instructions, and which documents to leave out of the answer."""
+        r = eos.check_context(question, rows(documents)); new = r["documents"][len(r["documents"]) - r["added_from_graph"]:]
+        return r["text"] + "".join(f"\n- Suggested search: {x}" for x in r["searches"][:4]) + "".join(f"\n- Do not use, {REASONS.get(d['reason'], d['reason'])}: {d['title'] or d['text'][:80]}" for d in r["removed"]) + "".join(f"\n\nFrom the graph, {d.metadata['title']}:\n{d.page_content}" for d in new), r
     def verify_answer(question: str, answer: str, documents: list[Passage]):
         """Call AFTER writing an answer, with the question, the same documents and the answer word for word. Returns the text that can be given to the person and the outcome of each sentence. Never call an answer verified unless the action is ACCEPT without a flag."""
         v = eos.verify(question, answer, rows(documents)); return v["output"], v
@@ -82,11 +83,40 @@ class EOSMiddleware(AgentMiddleware):
     """Checks every final answer of create_agent against what the tools returned, before it reaches the state, the stream or the person.
     The full result is in state["eos"]. rewrite: the model of the agent rewrites once what does not hold.
     tools: names of the tools whose results are sources (default: all, except those of eos_tools).
+    clean_context: before the model reads them, the Documents returned by the tools (in the artifact, as LangChain retriever tools do) that are off topic, repeated or
+    with hidden instructions are taken out of the message. Results without Documents are left as they are: a number from a calculator is not a passage.
     Put it first in the list of middleware, so that it reads the text after the others have changed it."""
     state_schema = EOSAgentState
 
-    def __init__(self, eos, rewrite=True, tools=None):
-        super().__init__(); self.eos, self.rewrite, self.sources_from = eos, rewrite, tools
+    def __init__(self, eos, rewrite=True, tools=None, clean_context=True):
+        super().__init__(); self.eos, self.rewrite, self.sources_from, self.clean_context = eos, rewrite, tools, clean_context
+
+    def _to_clean(self, state):
+        """(question, new tool messages with Documents)"""
+        q, new = "", []
+        for m in reversed(state["messages"]):
+            if isinstance(m, HumanMessage): q = m.text; break
+            if _is_source(m, self.sources_from) and isinstance(m.content, str) and "eos_cleaned" not in m.additional_kwargs and isinstance(m.artifact, (list, tuple)) and any(isinstance(d, Document) for d in m.artifact): new.append(m)
+        return (q, new[::-1]) if self.clean_context and self.eos.on and q else ("", [])
+
+    def _cleaned(self, new, r):
+        """The same messages (same id: they take the place of the old ones) without what EOS took out."""
+        stay, words, out = {id(d) for d in r["documents"]}, {d.page_content for d in r["documents"]}, []
+        for m in new:
+            text, left = m.content, []
+            for d in m.artifact:
+                if isinstance(d, Document) and id(d) not in stay and d.page_content.strip() and d.page_content in text and d.page_content not in words: text = text.replace(d.page_content, "(taken out by EOS: not for this question)")
+                else: left.append(d)
+            out.append(m.model_copy(update={"content": text, "artifact": left, "additional_kwargs": {**m.additional_kwargs, "eos_cleaned": len(m.artifact) - len(left)}}))
+        return {"messages": out}
+
+    def before_model(self, state, runtime):
+        q, new = self._to_clean(state)
+        return self._cleaned(new, self.eos.check_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
+
+    async def abefore_model(self, state, runtime):
+        q, new = self._to_clean(state)
+        return self._cleaned(new, await self.eos.acheck_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
 
     def _final(self, response):
         """The final message, or None when the agent goes on with its tools."""
