@@ -84,7 +84,7 @@ class EOSMiddleware(AgentMiddleware):
     """Checks every final answer of create_agent against what the tools returned, before it reaches the state, the stream or the person.
     The full result is in state["eos"]. rewrite: the model of the agent rewrites once what does not hold.
     tools: names of the tools whose results are sources (default: all, except those of eos_tools).
-    clean_context: before the model reads them, the Documents returned by the tools (in the artifact, as LangChain retriever tools do) that are off topic, repeated or
+    clean_context: before the model reads them, the Documents returned by the tools (in the artifact, as LangChain retriever tools do) that are repeated or
     with hidden instructions are taken out of what it reads. The conversation keeps them: they may answer the next question. Results without Documents are left as they are: a number from a calculator is not a passage.
     Put it first in the list of middleware, so that it reads the text after the others have changed it."""
     state_schema = EOSAgentState
