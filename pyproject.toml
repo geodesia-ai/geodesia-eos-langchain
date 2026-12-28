@@ -7,6 +7,7 @@ name = "langchain-geodesia-eos"
 version = "0.1.0"
 description = "Geodesia EOS for LangChain and LangGraph: every sentence of an AI answer checked against your documents"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11"
 authors = [{ name = "Geodesia" }]
 dependencies = ["langchain>=1.7,<2", "langgraph>=1.3.2,<2", "httpx>=0.27,<1"]
