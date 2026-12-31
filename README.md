@@ -43,7 +43,7 @@ All judgements come from your EOS service (Epistemic Operating System). This pac
 
 ## Install
 
-    pip install https://github.com/geodesia-ai/geodesia-eos-langchain/releases/download/v0.1.2/langchain_geodesia_eos-0.1.2-py3-none-any.whl
+    pip install https://github.com/geodesia-ai/geodesia-eos-langchain/releases/download/v0.1.3/langchain_geodesia_eos-0.1.3-py3-none-any.whl
 
 Then set the address and the key of your EOS service:
 
@@ -87,7 +87,7 @@ With `content_and_artifact` EOS receives the documents with their titles. Other 
 g = StateGraph(EOSState)
 g.add_node("context", context_node(eos))           # before the model: updates documents, writes context
 g.add_node("verify", verify_node(eos))             # after the model: writes eos and output
-g.add_conditional_edges("verify", route_on_action({"ACCEPT": END, "REGENERATE": "rewrite", "RETRIEVE": "search"}, otherwise="person"))
+g.add_conditional_edges("verify", route_on_action({"ACCEPT": END, "REGENERATE": "rewrite"}, otherwise="person"))
 ```
 
 `FLAG` is the key for an answer accepted with a flag. After `max_rounds` repairs (default 1) everything but `ACCEPT` goes to `otherwise`. `context_node` starts the count again; without it, pass `rounds: 0` with every new question.
@@ -151,7 +151,7 @@ Before the model reads them, EOS takes out of the passages found those that are 
 | `action` | Meaning |
 |---|---|
 | `ACCEPT` | Supported by the sources. If `deliverable` is false, EOS accepted it with a flag: use it with caution |
-| `RETRIEVE` | Information is missing: search again |
+| `RETRIEVE` | From the check of the context: information is missing, search again |
 | `REGENERATE` | Part of the answer does not hold: rewrite it |
 | `VERIFY` | Verify it before using it |
 | `REVIEW` | A person needs to check it |

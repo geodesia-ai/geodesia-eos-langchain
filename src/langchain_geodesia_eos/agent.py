@@ -118,11 +118,11 @@ class EOSMiddleware(AgentMiddleware):
 
     def before_model(self, state, runtime):
         q, new = self._to_clean(state)
-        return self._cleaned(state, new, self.eos.check_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
+        return self._cleaned(state, new, self.eos.check_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)], searches=False)) if new else None
 
     async def abefore_model(self, state, runtime):
         q, new = self._to_clean(state)
-        return self._cleaned(state, new, await self.eos.acheck_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)])) if new else None
+        return self._cleaned(state, new, await self.eos.acheck_context(q, [d for m in new for d in m.artifact if isinstance(d, Document)], searches=False)) if new else None
 
     def _final(self, response):
         """The final message, or None when the agent goes on with its tools."""

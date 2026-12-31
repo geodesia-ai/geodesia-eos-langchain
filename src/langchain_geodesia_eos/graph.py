@@ -21,11 +21,11 @@ class EOSState(TypedDict, total=False):
     rounds: int             # verifications made for this question
 
 
-def context_node(eos):
-    """Node: checks the context, adds to "documents" the passages from the EOS graph, writes "context"."""
+def context_node(eos, searches=True):
+    """Node: checks the context, adds to "documents" the passages from the EOS graph, writes "context". searches=False: faster, without the new searches that EOS suggests."""
     def update(r): return {"documents": r.pop("documents"), "context": r, "rounds": 0}
-    def run(s): return update(eos.check_context(s["question"], s.get("documents"), s.get("as_of", "")))
-    async def arun(s): return update(await eos.acheck_context(s["question"], s.get("documents"), s.get("as_of", "")))
+    def run(s): return update(eos.check_context(s["question"], s.get("documents"), s.get("as_of", ""), searches))
+    async def arun(s): return update(await eos.acheck_context(s["question"], s.get("documents"), s.get("as_of", ""), searches))
     return RunnableLambda(run, afunc=arun, name="eos_context")
 
 
@@ -45,7 +45,7 @@ def outcome(result):
 
 
 def route_on_action(routes, otherwise=END, max_rounds=1):
-    """Routing function for add_conditional_edges after verify_node, for example route_on_action({"REGENERATE": "rewrite", "RETRIEVE": "search"}).
+    """Routing function for add_conditional_edges after verify_node, for example route_on_action({"REGENERATE": "rewrite"}).
     Keys: ACCEPT, FLAG, RETRIEVE, REGENERATE, VERIFY, REVIEW, ABSTAIN, NOT_VERIFIED, OFF. What is not listed goes to `otherwise`.
     After max_rounds repairs everything but ACCEPT goes to `otherwise`, so the graph cannot turn for ever."""
     if set(routes) - set(ACTIONS): raise ValueError(f"unknown actions: {sorted(set(routes) - set(ACTIONS))}")
@@ -71,7 +71,7 @@ def eos_rag(retriever, llm, eos, prompt=PROMPT):
     async def aanswer(s, config: RunnableConfig): return {"answer": (await draft.ainvoke(fill(s), config)).text}
     g = StateGraph(EOSState)
     g.add_node("search", RunnableLambda(search, afunc=asearch))
-    g.add_node("check_context", context_node(eos))
+    g.add_node("check_context", context_node(eos, searches=False))
     g.add_node("write_answer", RunnableLambda(answer, afunc=aanswer))
     g.add_node("verify_answer", verify_node(eos, llm))
     for a, b in ((START, "search"), ("search", "check_context"), ("check_context", "write_answer"), ("write_answer", "verify_answer"), ("verify_answer", END)): g.add_edge(a, b)
